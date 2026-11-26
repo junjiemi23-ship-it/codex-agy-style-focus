@@ -284,6 +284,7 @@
     if (syncStudio) studio.update(layout, config, payload.studio, windows);
     if (!layout.footer?.isConnected || !host.isConnected) return;
     const sample = layout.thread === payload.thread ? payload.sample : null;
+    ecosystem.updateTelemetry?.(sample);
     const nativeUsed = adapter.nativeUsage(layout.footer);
     const quotaRemaining = windows.length ? Math.min(...windows.map(window => window.remaining)) : null;
     const hasSample = sample?.modelContextWindow > 0 && Number.isFinite(sample.last?.totalTokens);

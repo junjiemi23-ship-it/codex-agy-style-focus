@@ -12,6 +12,24 @@
   const REPO_STAR_URL = 'https://github.com/junjiemi23-ship-it/codex-agy-style-focus';
   const SIGNBOARD_STORAGE_KEY = 'cdx-agy-crab-signboard-v1';
   const SIGNBOARD_DURATION_MS = { star: 8500, celebrate: 3500, care: 4800 };
+  const SPIKE_THRESHOLD_TOKENS = 15000;
+
+  function detectTokenSpike(sample, threshold = SPIKE_THRESHOLD_TOKENS) {
+    if (!sample || !Number.isFinite(sample.deltaTokens) || sample.deltaTokens < threshold) return null;
+    const key = `${sample.timestamp ?? ''}:${sample.total?.totalTokens ?? sample.last?.totalTokens ?? sample.deltaTokens}`;
+    return {
+      key,
+      deltaTokens: sample.deltaTokens,
+      turnIndex: Number.isFinite(sample.turnIndex) && sample.turnIndex > 0 ? sample.turnIndex : null,
+    };
+  }
+
+  function formatCompactTokens(tokens) {
+    if (!Number.isFinite(tokens)) return '0';
+    if (tokens >= 1000000) return `${(tokens / 1000000).toFixed(1)}M`;
+    if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}k`;
+    return String(Math.round(tokens));
+  }
   // Read semantic signals only, scoped to the active composer and newest turn.
   // Called by the existing layout refresh, never by the sprite frame loop.
   function mascotActivity(composer, transcript) {
@@ -443,6 +461,73 @@
       if (cost.parentElement !== composer) composer.prepend(cost);
     }
 
+    const spikeBar = element('div', 'spike-guard');
+    const spikeText = element('span', 'spike-text');
+    spikeText.setAttribute('role', 'status');
+    const spikeActions = element('div', 'spike-actions');
+    const dismissedSpikes = new Set();
+    let latestSample = null;
+    function fillCompactCommand(btn) {
+      if (!editor?.isConnected) return false;
+      editor.focus();
+      const current = (editor.innerText || editor.textContent || '').trim();
+      if (current !== '/compact') {
+        try {
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(editor);
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          if (!document.execCommand?.('insertText', false, '/compact')) {
+            editor.textContent = '/compact';
+          }
+        } catch {
+          editor.textContent = '/compact';
+        }
+        editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '/compact' }));
+      }
+      if (btn) {
+        const prev = btn.textContent;
+        btn.textContent = t('已填入', 'Filled');
+        btn.disabled = true;
+        setTimeout(() => {
+          if (!cleanup.signal.aborted) {
+            btn.textContent = prev;
+            btn.disabled = false;
+          }
+        }, 1200);
+      }
+      return true;
+    }
+    const spikeCompactBtn = button('/compact', () => fillCompactCommand(spikeCompactBtn), 'spike-compact');
+    spikeCompactBtn.title = t('填入 /compact 到输入框（不自动发送）', 'Insert /compact into the composer without sending');
+    const spikeCloseBtn = button('×', () => {
+      const active = detectTokenSpike(latestSample);
+      if (active) dismissedSpikes.add(active.key);
+      spikeBar.remove();
+    }, 'spike-close');
+    spikeCloseBtn.setAttribute('aria-label', t('关闭激增提醒', 'Dismiss spike notice'));
+    spikeActions.append(spikeCompactBtn, spikeCloseBtn);
+    spikeBar.append(spikeText, spikeActions);
+
+    function renderSpikeGuard() {
+      const spike = config.costGuard && thread && editor && composer && !containsApproval(composer)
+        ? detectTokenSpike(latestSample) : null;
+      if (!spike || dismissedSpikes.has(spike.key)) {
+        spikeBar.remove();
+        return;
+      }
+      const prefix = spike.turnIndex ? `#T${spike.turnIndex} ` : '';
+      const label = t(`⚡ ${prefix}单轮激增 +${formatCompactTokens(spike.deltaTokens)} tok`, `⚡ ${prefix}Turn spike +${formatCompactTokens(spike.deltaTokens)} tok`);
+      if (spikeText.textContent !== label) spikeText.textContent = label;
+      if (spikeBar.parentElement !== composer) composer.prepend(spikeBar);
+    }
+
+    function updateTelemetry(sample) {
+      latestSample = sample ?? null;
+      renderSpikeGuard();
+    }
+
     let mascot, mascotAnchor, mascotViewport, mascotImage, signboard, stage, pack;
     let mascotCleanup, signboardCleanup, signboardTimer;
     let mountedAt = 0, lastTyping = 0, lastCareAt = 0, lastBubbleAt = 0;
@@ -717,6 +802,7 @@
         renderRail();
       }
       renderCost();
+      renderSpikeGuard();
       refreshMascot();
     }
 
@@ -747,12 +833,13 @@
       autofolded.clear();
       rail.remove();
       cost.remove();
+      spikeBar.remove();
       removeMascot();
       style.remove();
     }
 
-    return { refresh, onKey, dispose, openArtifact, closeArtifact };
+    return { refresh, updateTelemetry, onKey, dispose, openArtifact, closeArtifact };
   }
 
-  return { createEcosystem, codeArtifact, previewMarkup, mascotActivity, attentionNeeded, wakeMascot };
+  return { createEcosystem, codeArtifact, previewMarkup, mascotActivity, attentionNeeded, wakeMascot, detectTokenSpike, formatCompactTokens };
 });

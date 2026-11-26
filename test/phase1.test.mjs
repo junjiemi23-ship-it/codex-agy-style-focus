@@ -346,3 +346,29 @@ test('Windows shortcut shows failures and the launcher is Unicode Chinese', asyn
   assert.match(launcher, /请先彻底退出当前原版 Codex/);
   assert.match(launcher, /If Err.Number <> 0 Then Fail/);
 });
+
+test('tokenSample computes per-turn deltaTokens and turnIndex while skipping duplicate snapshots', () => {
+  const row = (ts, lastTotal, sumTotal) => JSON.stringify({
+    type: 'event_msg', timestamp: ts, payload: {
+      type: 'token_count',
+      info: {
+        model_context_window: 200000,
+        last_token_usage: { total_tokens: lastTotal, input_tokens: lastTotal - 1000, output_tokens: 1000 },
+        total_token_usage: { total_tokens: sumTotal },
+      },
+    },
+  });
+  const sample = tokenSample([
+    row('2026-11-27T00:00:01Z', 10000, 10000),
+    row('2026-11-27T00:00:02Z', 10000, 10000),
+    row('2026-11-27T00:00:05Z', 32300, 42300),
+    row('2026-11-27T00:00:06Z', 32300, 42300),
+  ]);
+  assert.equal(sample.deltaTokens, 22300);
+  assert.equal(sample.turnIndex, 2);
+  const spike = ecosystem.detectTokenSpike(sample);
+  assert.equal(spike.deltaTokens, 22300);
+  assert.equal(spike.turnIndex, 2);
+  assert.equal(ecosystem.formatCompactTokens(spike.deltaTokens), '22.3k');
+  assert.equal(ecosystem.detectTokenSpike({ deltaTokens: 12000 }), null);
+});
