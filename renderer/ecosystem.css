@@ -190,19 +190,50 @@
 }
 [data-cdx-agy-signboard] {
   position: absolute;
-  inset: auto 0 calc(100% + 8px) auto;
+  inset: auto 0 calc(100% + 10px) auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   width: max-content;
-  max-width: min(45vw, 280px);
-  padding: 7px 8px 7px 11px;
+  max-width: min(46vw, 310px);
+  padding: 8px 26px 8px 11px;
   border: 1px solid #bd804d;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #e8b57d;
   color: #382216;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 24%);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 28%);
   font: 12px/1.5 system-ui, sans-serif;
 }
-[data-cdx-agy-signboard] > button { border-color: #a26a3f; }
-[data-cdx-agy-signboard] > [data-cdx-agy-signboard-close] { font-size: 16px; line-height: 1.05; }
+[data-cdx-agy-signboard]::after {
+  content: '';
+  position: absolute;
+  inset: 100% 18px auto auto;
+  border: 6px solid transparent;
+  border-top-color: #e8b57d;
+}
+[data-cdx-agy-signboard-actions] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+}
+[data-cdx-agy-signboard] button { border-color: #a26a3f; }
+[data-cdx-agy-signboard] [data-cdx-agy-signboard-primary] {
+  background: #d97757;
+  border-color: #b45a3c;
+  color: #fff;
+  font-weight: 600;
+}
+[data-cdx-agy-signboard] [data-cdx-agy-signboard-primary]:hover {
+  background: #c6613f;
+}
+[data-cdx-agy-signboard] > [data-cdx-agy-signboard-close] {
+  position: absolute;
+  inset: 5px 5px auto auto;
+  padding: 1px 5px;
+  border-color: transparent;
+  font-size: 16px;
+  line-height: 1.05;
+}

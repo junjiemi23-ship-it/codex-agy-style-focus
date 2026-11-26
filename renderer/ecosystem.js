@@ -9,6 +9,9 @@
   const nativeDisclosure = 'button[data-turn-disclosure-button][aria-expanded]';
   const editorSelector = '.ProseMirror[contenteditable="true"]';
   const assistantSelector = '[data-markdown-text-style="assistant-message"], [data-assistant-message], [data-message-author-role="assistant"], [data-assistant-message-markdown]';
+  const REPO_STAR_URL = 'https://github.com/junjiemi23-ship-it/codex-agy-style-focus';
+  const SIGNBOARD_STORAGE_KEY = 'cdx-agy-crab-signboard-v1';
+  const SIGNBOARD_DURATION_MS = { star: 8500, celebrate: 3500, care: 4800 };
   // Read semantic signals only, scoped to the active composer and newest turn.
   // Called by the existing layout refresh, never by the sprite frame loop.
   function mascotActivity(composer, transcript) {
@@ -441,27 +444,43 @@
     }
 
     let mascot, mascotAnchor, mascotViewport, mascotImage, signboard, stage, pack;
-    let mascotCleanup, signboardCleanup;
+    let mascotCleanup, signboardCleanup, signboardTimer;
     let mountedAt = 0, lastTyping = 0, lastCareAt = 0, lastBubbleAt = 0;
     let animationTimer, animationFrame, lastPaint = 0, lastSignCheck = 0, pulse;
     let activity = {};
     let activeSprite, lastFrame;
     let mascotName;
-    let signState = focus.readCrabSignboardState();
+    function readSignState() {
+      try { return focus.readCrabSignboardState(localStorage.getItem(SIGNBOARD_STORAGE_KEY)); }
+      catch { return focus.readCrabSignboardState(null); }
+    }
+    function saveSignState(next) {
+      signState = next;
+      try { localStorage.setItem(SIGNBOARD_STORAGE_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    }
+    let signState = readSignState();
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
     function closeSignboard() {
+      clearTimeout(signboardTimer);
+      signboardTimer = null;
       signboard?.remove();
       signboardCleanup?.abort();
       signboard = null;
       signboardCleanup = null;
     }
 
+    function scheduleSignboardAutoClose(ms) {
+      clearTimeout(signboardTimer);
+      if (!signboard || !ms) return;
+      signboardTimer = setTimeout(() => closeSignboard(), ms);
+    }
+
     function showSignboard(trigger, now) {
       if (!mascot || signboard) return;
       const kind = focus.chooseCrabSignboard({
-        // An explicit poke requests care, not the automatic star/session gate.
-        mode: trigger === 'tickle' && config.crabSignboard !== 'off' ? 'care' : config.crabSignboard,
+        mode: config.crabSignboard,
         mascot: mascotName, focusMode: config.focusMode, hasError: activity.hasError, isRunning: activity.isRunning,
         hasDecisionCard: Boolean(document.querySelector(approvalSelector)),
         isVisible: mascot.isConnected && !document.hidden, now, hour: new Date(now).getHours(),
@@ -469,12 +488,13 @@
       });
       if (!kind) return;
       const messages = {
-        praise: t('做得好，今天的进度很扎实。', 'Nice work. You made solid progress today.'),
-        almanac: t('蟹黄历：宜伸展，宜把难题拆成小步。', 'Clawd’s almanac: stretch, then take the hard part one step at a time.'),
-        water: t('补口水，休息一下眼睛。', 'Have some water and rest your eyes.'),
-        night: t('夜深了，记得给自己留点休息时间。', 'It’s late. Leave yourself some time to rest.'),
-        star: t('Clawd 今天想收一颗星。', 'Clawd would like a star today.'),
-        fedPraise: t('谢谢你的星星。也给自己一点掌声。', 'Thanks for the star. Give yourself some credit, too.'),
+        praise: t('🦀 钳子掐指一算，你下面这轮提示词必出神仙代码 ✨', '🦀 My claws sense it: your next prompt is shipping clean code ✨'),
+        almanac: t('🦀 今日蟹黄历：宜一把过单测，忌半夜空腹硬改正则~', '🦀 Crab Almanac: Good day for green tests; avoid midnight regex surgery~'),
+        water: t('🦀 敲这么久钳子都酸啦，快喝口水活动下肩膀，代码跑不了~', '🦀 Claws getting stiff! Grab some water and stretch your shoulders~'),
+        night: t('🦀 夜深啦大工程师，跑完这轮早点睡，发际线要紧呀~', '🦀 Getting late, chief! Wrap up this turn and get some rest~'),
+        star: t('🦀 陪你搬砖超开心！顺手赏颗 ⭐ Star 当蟹粮好不好呀~', '🦀 Loving our coding sessions! Spare a ⭐ Star as crab snacks?'),
+        celebrate: t('🦀 咔嚓咔嚓~ 蟹粮真香！本蟹满血陪你写代码啦 ✨', '🦀 Nom nom~ Best crab snack ever! Fully charged to code with you ✨'),
+        fedPraise: t('🦀 吃饱了你的 Star 蟹粮，本蟹今日替你挡住所有玄学 Bug！', '🦀 Fueled by your Star snack—blocking all haunted bugs for you today!'),
       };
       lastBubbleAt = now;
       signboard = element('div', 'signboard');
@@ -482,22 +502,54 @@
       const words = element('span', null, messages[kind]);
       words.setAttribute('role', 'status');
       signboard.append(words);
+      let activeDuration = kind === 'star' ? SIGNBOARD_DURATION_MS.star : SIGNBOARD_DURATION_MS.care;
+      const celebrateFeed = openRepo => {
+        if (openRepo) {
+          try { window.open(REPO_STAR_URL, '_blank', 'noopener,noreferrer'); } catch {}
+        }
+        saveSignState({ ...signState, starFed: true, lastShownAt: Date.now() });
+        if (stage) {
+          stage.reaction = { key: 'tickle', mode: 'once', fresh: true };
+          activeSprite = null;
+          updateSprite();
+        }
+        if (!signboard) return;
+        words.textContent = messages.celebrate;
+        for (const extra of signboard.querySelectorAll('[data-cdx-agy-signboard-action]')) extra.remove();
+        activeDuration = SIGNBOARD_DURATION_MS.celebrate;
+        scheduleSignboardAutoClose(activeDuration);
+      };
       if (kind === 'star') {
-        signState = { ...signState, starShownCount: signState.starShownCount + 1, lastShownAt: now };
-        signboard.append(button(t('送星', 'Give star'), () => { signState = { ...signState, starFed: true }; closeSignboard(); }, null, signboardCleanup.signal));
+        saveSignState({ ...signState, starShownCount: signState.starShownCount + 1, lastShownAt: now });
+        const actions = element('div', 'signboard-actions');
+        actions.setAttribute('data-cdx-agy-signboard-action', '');
+        const starBtn = button(t('⭐ 投喂一颗 ↗', '⭐ Give a Star ↗'), event => {
+          event.stopPropagation();
+          celebrateFeed(true);
+        }, 'signboard-primary', signboardCleanup.signal);
+        const fedBtn = button(t('已投喂', 'Already starred'), event => {
+          event.stopPropagation();
+          celebrateFeed(false);
+        }, 'signboard-secondary', signboardCleanup.signal);
+        actions.append(starBtn, fedBtn);
+        signboard.append(actions);
       } else lastCareAt = now;
-      const close = button('×', () => {
-        if (kind === 'star') signState = { ...signState, starDismissed: true };
+      const close = button('×', event => {
+        event.stopPropagation();
+        if (kind === 'star' && !signState.starFed) saveSignState({ ...signState, starDismissed: true });
         closeSignboard();
       }, 'signboard-close', signboardCleanup.signal);
       close.setAttribute('aria-label', t('关闭关怀牌', 'Close care note'));
       signboard.append(close);
+      signboard.addEventListener('pointerenter', () => clearTimeout(signboardTimer), { signal: signboardCleanup.signal });
+      signboard.addEventListener('pointerleave', () => scheduleSignboardAutoClose(activeDuration), { signal: signboardCleanup.signal });
       signboard.addEventListener('click', event => {
         if (event.target.closest('button')) return;
-        if (kind === 'star') signState = { ...signState, starDismissed: true };
+        if (kind === 'star' && !signState.starFed) saveSignState({ ...signState, starDismissed: true });
         closeSignboard();
       }, { signal: signboardCleanup.signal });
       mascot.append(signboard);
+      scheduleSignboardAutoClose(activeDuration);
     }
 
     function stopAnimation() {
@@ -583,7 +635,7 @@
         mountedAt = Date.now();
         lastTyping = 0;
         stage = mascotCore.freshStage(mountedAt);
-        signState = focus.countCrabSignboardSession(signState, mountedAt);
+        saveSignState(focus.countCrabSignboardSession(signState, mountedAt));
         mascotAnchor = anchor;
         if (getComputedStyle(mascotAnchor).position === 'static') mascotAnchor.setAttribute('data-cdx-agy-mascot-anchor', '');
         mascot = element('div', 'mascot-wrap');
@@ -645,7 +697,7 @@
         closeArtifact(false);
         selected = null;
         lastJump = null;
-        if (mascotName === 'crab') signState = focus.countCrabSignboardSession(signState, Date.now());
+        if (mascotName === 'crab') saveSignState(focus.countCrabSignboardSession(signState, Date.now()));
       }
       transcript = layout.transcript;
       thread = layout.thread;

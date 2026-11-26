@@ -323,7 +323,10 @@ test('sprite renderer retains quota clearance and performance guards without new
   assert.match(script, /toggleAttribute\('data-cdx-agy-mascot-avoid-quota', Boolean\(composerRoot.closest\('\[data-home-feed-composer\]'/);
   assert.match(css, /\[data-cdx-agy-mascot-avoid-quota\] \{ inset-inline-end: 96px/);
   assert.match(script, /mascotCore.frameOffset/);
-  assert.match(script, /trigger === 'tickle' && config.crabSignboard !== 'off' \? 'care'/);
+  assert.match(script, /REPO_STAR_URL = 'https:\/\/github\.com\/junjiemi23-ship-it\/codex-agy-style-focus'/);
+  assert.match(script, /window\.open\(REPO_STAR_URL, '_blank', 'noopener,noreferrer'\)/);
+  assert.match(script, /localStorage\.setItem\(SIGNBOARD_STORAGE_KEY/);
+  assert.match(script, /pointerenter.*clearTimeout\(signboardTimer\)/);
   assert.match(script, /translate3d/);
   assert.match(script, /visibilitychange.*stopAnimation/);
   assert.doesNotMatch(script, /new MutationObserver|mascotImage.setAttribute\('[xy]'/);
